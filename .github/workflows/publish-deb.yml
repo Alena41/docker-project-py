@@ -80,11 +80,16 @@ jobs:
         run: |
           set -euo pipefail
           echo "✦ Installing syspulse from Nexus inside a clean ubuntu:22.04..."
-          docker run --rm -i ubuntu:22.04 bash -c '
+          # Передаем APT_DIST и APT_COMPONENT внутрь контейнера через -e
+          docker run --rm -i \
+            -e APT_DIST="${APT_DIST}" \
+            -e APT_COMPONENT="${APT_COMPONENT}" \
+            ubuntu:22.04 bash -c '
           set -euo pipefail
           apt-get update -y
           apt-get install -y --no-install-recommends ca-certificates curl || true
           
+          # Теперь переменные ${APT_DIST} и ${APT_COMPONENT} будут доступны внутри
           echo "deb [trusted=yes] http://${{ secrets.NEXUS_HOST }}:8081/repository/syspulse/ ${APT_DIST} ${APT_COMPONENT}" > /etc/apt/sources.list.d/syspulse.list
           
           apt-get update
