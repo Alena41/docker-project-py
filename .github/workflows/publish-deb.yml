@@ -32,7 +32,6 @@ jobs:
         id: pack
         run: |
           PKG=syspulse
-          # Версию берём напрямую из кода
           VER=$(grep -oP 'const Version = "\K[0-9.]+' main.go)
           echo "Building package ${PKG} version ${VER}"
           echo "pkg_ver=${VER}" >> $GITHUB_OUTPUT
@@ -62,15 +61,13 @@ jobs:
         run: |
           set -euo pipefail
           DEB=$(basename "${{ steps.pack.outputs.deb_path }}")
-          
-          # Загрузка на корневой URL репозитория
-          URL="http://${{ secrets.NEXUS_HOST }}:8081/repository/syspulse/${DEB}"
+          URL="http://${{ secrets.NEXUS_HOST }}:8081/repository/syspulse/"
           
           echo "Uploading ${DEB} to ${URL}..."
           curl --fail --silent --show-error \
             --user "${{ secrets.NEXUS_USER }}:${{ secrets.NEXUS_PASSWORD }}" \
-            -H "Content-Type: application/vnd.debian.binary-package" \
-            --upload-file "${{ steps.pack.outputs.deb_path }}" \
+            -X POST \
+            -F "apt.asset=@${{ steps.pack.outputs.deb_path }}" \
             "${URL}"
             
           echo "✓ Package ${DEB} deployed to Nexus APT repository 'syspulse'."
@@ -79,13 +76,11 @@ jobs:
         run: |
           set -euo pipefail
           echo "✦ Installing syspulse from Nexus inside a clean ubuntu:22.04..."
-          # Используем -i вместо -it, так как в CI нет интерактивного терминала
           docker run --rm -i ubuntu:22.04 bash -c '
           set -euo pipefail
           apt-get update -y
           apt-get install -y --no-install-recommends ca-certificates curl || true
           
-          # Регистрируем Nexus как APT-источник
           echo "deb [trusted=yes] http://${{ secrets.NEXUS_HOST }}:8081/repository/syspulse/ ${APT_DIST} ${APT_COMPONENT}" > /etc/apt/sources.list.d/syspulse.list
           
           apt-get update
