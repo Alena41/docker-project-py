@@ -56,12 +56,16 @@ jobs:
           mkdir -p dist
           dpkg-deb --build --root-owner-group "${ROOT}" "dist/${PKG}_${VER}_amd64.deb"
           echo "deb_path=dist/${PKG}_${VER}_amd64.deb" >> $GITHUB_OUTPUT
+          
+          # Проверка, что файл создан и не пустой
+          ls -lh "dist/${PKG}_${VER}_amd64.deb"
 
-      - name: Upload .deb to Nexus (APT deploy)
+      - name: Upload .deb to Nexus (Components API)
         run: |
           set -euo pipefail
           DEB=$(basename "${{ steps.pack.outputs.deb_path }}")
-          URL="http://${{ secrets.NEXUS_HOST }}:8081/repository/syspulse/"
+          # Используем Components API (официальный эндпоинт Nexus 3)
+          URL="http://${{ secrets.NEXUS_HOST }}:8081/service/rest/v1/components?repository=syspulse"
           
           echo "Uploading ${DEB} to ${URL}..."
           curl --fail --silent --show-error \
