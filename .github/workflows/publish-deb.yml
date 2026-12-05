@@ -24,6 +24,7 @@ jobs:
 
       - name: Build static Linux binary
         run: |
+          mkdir -p dist
           GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o dist/syspulse .
           echo "Binary built: $(ls -lh dist/syspulse)"
 
@@ -31,13 +32,16 @@ jobs:
         id: pack
         run: |
           PKG=syspulse
+          # Версию берём напрямую из кода
           VER=$(grep -oP 'const Version = "\K[0-9.]+' main.go)
           echo "Building package ${PKG} version ${VER}"
           echo "pkg_ver=${VER}" >> $GITHUB_OUTPUT
+          
           ROOT=build/${PKG}_${VER}
           mkdir -p "${ROOT}/DEBIAN" "${ROOT}/usr/bin"
           cp dist/syspulse "${ROOT}/usr/bin/${PKG}"
           chmod 755 "${ROOT}/usr/bin/${PKG}"
+          
           cat > "${ROOT}/DEBIAN/control" <<EOF
           Package: ${PKG}
           Version: ${VER}
@@ -49,6 +53,7 @@ jobs:
            Reads /proc and reports uptime, load average and memory info.
           Depends: libc6 (>= 2.17)
           EOF
+          
           mkdir -p dist
           dpkg-deb --build --root-owner-group "${ROOT}" "dist/${PKG}_${VER}_amd64.deb"
           echo "deb_path=dist/${PKG}_${VER}_amd64.deb" >> $GITHUB_OUTPUT
@@ -57,32 +62,43 @@ jobs:
         run: |
           set -euo pipefail
           DEB=$(basename "${{ steps.pack.outputs.deb_path }}")
-          URL="http://${{ secrets.NEXUS_HOST }}:8081/repository/syspulse/deb/binary/${APT_DIST}/${APT_COMPONENT}/syspulse/binary/amd64/${DEB}"
+          
+          # Загрузка на корневой URL репозитория
+          URL="http://${{ secrets.NEXUS_HOST }}:8081/repository/syspulse/${DEB}"
+          
+          echo "Uploading ${DEB} to ${URL}..."
           curl --fail --silent --show-error \
             --user "${{ secrets.NEXUS_USER }}:${{ secrets.NEXUS_PASSWORD }}" \
             -H "Content-Type: application/vnd.debian.binary-package" \
             --upload-file "${{ steps.pack.outputs.deb_path }}" \
             "${URL}"
-          echo "Package ${DEB} deployed to Nexus APT repository 'syspulse'."
+            
+          echo "✓ Package ${DEB} deployed to Nexus APT repository 'syspulse'."
 
       - name: Verify install via apt in Ubuntu container
         run: |
           set -euo pipefail
-          echo "Installing syspulse from Nexus inside a clean ubuntu:22.04..."
+          echo "✦ Installing syspulse from Nexus inside a clean ubuntu:22.04..."
+          # Используем -i вместо -it, так как в CI нет интерактивного терминала
           docker run --rm -i ubuntu:22.04 bash -c '
           set -euo pipefail
           apt-get update -y
           apt-get install -y --no-install-recommends ca-certificates curl || true
+          
+          # Регистрируем Nexus как APT-источник
           echo "deb [trusted=yes] http://${{ secrets.NEXUS_HOST }}:8081/repository/syspulse/ ${APT_DIST} ${APT_COMPONENT}" > /etc/apt/sources.list.d/syspulse.list
+          
           apt-get update
           apt-get install -y syspulse
+          
           echo "--- package info ---"
           dpkg -s syspulse | grep -E "^(Package|Version|Architecture)"
+          
           echo "--- run app ---"
           syspulse --version
           syspulse
           '
-          echo "Verification passed: syspulse installed from Nexus and runs correctly."
+          echo "✓ Verification passed: syspulse installed from Nexus and runs correctly."
 
       - name: Save .deb as artifact
         if: always()
