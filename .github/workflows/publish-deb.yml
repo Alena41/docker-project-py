@@ -80,16 +80,23 @@ jobs:
         run: |
           set -euo pipefail
           echo "✦ Installing syspulse from Nexus inside a clean ubuntu:22.04..."
-          # Передаем APT_DIST и APT_COMPONENT внутрь контейнера через -e
+          
+          # Передаем переменные окружения и креды Nexus внутрь контейнера
           docker run --rm -i \
             -e APT_DIST="${APT_DIST}" \
             -e APT_COMPONENT="${APT_COMPONENT}" \
+            -e NEXUS_USER="${{ secrets.NEXUS_USER }}" \
+            -e NEXUS_PASSWORD="${{ secrets.NEXUS_PASSWORD }}" \
             ubuntu:22.04 bash -c '
           set -euo pipefail
           apt-get update -y
-          apt-get install -y --no-install-recommends ca-certificates curl || true
+          apt-get install -y --no-install-recommends ca-certificates curl apt-transport-https || true
           
-          # Теперь переменные ${APT_DIST} и ${APT_COMPONENT} будут доступны внутри
+          # Создаем файл с кредами для apt, чтобы он мог авторизоваться в Nexus
+          echo "machine ${{ secrets.NEXUS_HOST }}:8081 login ${NEXUS_USER} password ${NEXUS_PASSWORD}" > /etc/apt/auth.conf
+          chmod 600 /etc/apt/auth.conf
+          
+          # Добавляем репозиторий
           echo "deb [trusted=yes] http://${{ secrets.NEXUS_HOST }}:8081/repository/syspulse/ ${APT_DIST} ${APT_COMPONENT}" > /etc/apt/sources.list.d/syspulse.list
           
           apt-get update
